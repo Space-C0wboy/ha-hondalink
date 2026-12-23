@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import DATA_COORDINATOR, DOMAIN
-from .util import _looks_like_12v_battery_key
+from .util import BATTERY_STATUS_PATHS, STATUS_NODE_KEYS, _looks_like_12v_battery_key
 
 # Only the fields listed here keep their value. Honda can add personal fields to its responses at any
 # time, so anything else is shown by name only. "*" stands for any name (a door, a window, a tire).
@@ -15,9 +15,22 @@ _VALUE = {"value": True}
 _STATUS = dict.fromkeys(
     ("status", "state", "condition", "value", "code", "text", "message", "messageText"), True
 )
-# These two come as an object or as plain text. Anywhere else, text in place of an object is redacted.
-_PLAIN = "(plain value)"
-_BATTERY = _MESSAGE = {_PLAIN: True, **_STATUS}
+# Markers, not strings, so that no key in a response can match them: where an object is expected, also
+# show a plain value, or only a number or boolean. Without one, a value in place of an object is redacted.
+_PLAIN = object()
+_NUMBER = object()
+_MESSAGE = {_PLAIN: True, **_STATUS}
+
+
+def _status_node(marker: object) -> dict[Any, Any]:
+    """The nested status objects that value_from_status_node reads, to any depth."""
+    node: dict[Any, Any] = {marker: True}
+    node.update(dict.fromkeys(STATUS_NODE_KEYS, node))
+    return node
+
+
+_BATTERY = _status_node(_PLAIN)
+_BATTERY_GUESS = _status_node(_NUMBER)
 _RESPONSE = {
     "status": True,
     "Header": {"ErrorCode": True},
@@ -37,6 +50,12 @@ _RESPONSE = {
         "windowStatus": {"*": {"closeState": True}},
         "lightStatus": {"*": {"lightState": True}},
         "warningLamps": {"data": {"messages": _STATUS}},
+        **{path.split(".")[0]: _BATTERY for path in BATTERY_STATUS_PATHS},
+        "batteryStatus": {
+            **_BATTERY,
+            "batteryVoltageStatus": _BATTERY,
+            "batteryChargeStatus": _BATTERY,
+        },
     },
 }
 _ALLOWED = {
@@ -69,7 +88,12 @@ def _only_allowed(
     if isinstance(value, list):
         return [_only_allowed(item, allowed, in_body=in_body) for item in value]
     if not isinstance(value, dict):
-        return value if allowed is True or _PLAIN in allowed else REDACTED
+        shown = (
+            allowed is True
+            or _PLAIN in allowed
+            or (_NUMBER in allowed and isinstance(value, (bool, int, float)))
+        )
+        return value if shown else REDACTED
     if allowed is True:
         return REDACTED
     return {
@@ -77,8 +101,9 @@ def _only_allowed(
             item,
             allowed.get(key)
             or allowed.get("*")
-            # The 12V battery sensor searches the response body, so its field's name is not fixed.
-            or (_BATTERY if in_body and _looks_like_12v_battery_key(str(key)) else None),
+            # The 12V battery sensor also searches the response body for names that look right. Those
+            # can be anything, so their text stays hidden.
+            or (_BATTERY_GUESS if in_body and _looks_like_12v_battery_key(str(key)) else None),
             in_body=in_body or key == "responseBody",
         )
         for key, item in value.items()

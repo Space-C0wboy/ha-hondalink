@@ -165,6 +165,32 @@ async def test_diagnostics_hide_text_where_an_object_belongs(hass, hass_client, 
     assert diag["dashboard_latest"]["responseBody"][where] == "**REDACTED**"
 
 
+async def test_diagnostics_battery_fields(hass, hass_client, load):
+    known = {
+        "12VBattery": {"status": {"text": "good"}},
+        "batteryStatus": {"batteryVoltageStatus": "normal", "batteryChargeStatus": "ok"},
+        "auxBatteryStatus": "normal",
+    }
+    # Names that only look like a battery field: numbers and switches are shown, text is not.
+    guessed = {
+        "voltageState": "SECRET-1",
+        "auxState": {"value": "SECRET-2", "status": 12.4, "owner": 7},
+        "powerSupplyOwner": ["SECRET-3", True, {"status": {"text": "SECRET-4"}}],
+        "(plain value)": "SECRET-5",
+    }
+    body = {**known, **guessed, "maintenanceMinder": {"messages": [{"(plain value)": "SECRET-6"}]}}
+    entry = await load(dashboard={"status": "success", "responseBody": body})
+    assert await async_setup_component(hass, "diagnostics", {})
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert "SECRET" not in json.dumps(diag)
+    shown = diag["dashboard_latest"]["responseBody"]
+    assert {key: shown[key] for key in known} == known
+    hidden = "**REDACTED**"
+    assert shown["voltageState"] == hidden
+    assert shown["auxState"] == {"value": hidden, "status": 12.4, "owner": hidden}
+    assert shown["powerSupplyOwner"] == [hidden, True, {"status": {"text": hidden}}]
+
+
 async def test_diagnostics_show_only_known_fields(hass, hass_client, load):
     body = {
         "odometer": {"value": "12000", "unit": "miles"},
