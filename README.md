@@ -100,7 +100,7 @@ Earlier app-debugging notes may mention `email` and `device_description`, but th
 
 After setup, open the integration options to change:
 
-- Remote PIN
+- Remote PIN (never shown; leave blank to keep the current one)
 - Polling interval
 - Lock command code
 - Unlock command code

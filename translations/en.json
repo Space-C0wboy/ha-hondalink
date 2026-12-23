@@ -49,6 +49,9 @@
           "scan_interval": "Polling interval in minutes",
           "lock_command": "Lock command code",
           "unlock_command": "Unlock command code"
+        },
+        "data_description": {
+          "pin": "Leave blank to keep the current PIN."
         }
       }
     }

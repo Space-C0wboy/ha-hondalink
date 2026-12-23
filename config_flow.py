@@ -166,7 +166,7 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 async_get_clientsession(self.hass),
                 email=entry.data[CONF_EMAIL],
                 password=user_input[CONF_PASSWORD],
-                pin=entry.options.get(CONF_PIN, entry.data.get(CONF_PIN)),
+                pin=entry.data.get(CONF_PIN),
                 vin=entry.data[CONF_VIN],
             )
             try:
@@ -281,16 +281,23 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class HondaLinkOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-
         options = self.config_entry.options
         data = self.config_entry.data
+        if user_input is not None:
+            # The PIN is kept with the other credentials in entry.data; blank keeps the current one.
+            user_input = dict(user_input)
+            pin = user_input.pop(CONF_PIN, "").strip()
+            if not pin:
+                pin = options.get(CONF_PIN, data.get(CONF_PIN))
+            self.hass.config_entries.async_update_entry(
+                self.config_entry, data={**data, CONF_PIN: pin}
+            )
+            return self.async_create_entry(title="", data=user_input)
+
         schema = vol.Schema(
             {
-                vol.Required(
-                    CONF_PIN, default=options.get(CONF_PIN, data.get(CONF_PIN, ""))
-                ): selector.TextSelector(
+                # No default: Home Assistant sends form defaults to the client in clear.
+                vol.Optional(CONF_PIN): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 ),
                 vol.Required(

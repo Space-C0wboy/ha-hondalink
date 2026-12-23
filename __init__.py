@@ -57,15 +57,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not data.get(CONF_SESSION_ID):
         data[CONF_SESSION_ID] = str(uuid.uuid4())
         changed = True
+    options = dict(entry.options)
+    if CONF_PIN in options:
+        # Older versions saved the PIN in the options too, and that copy was the one in use.
+        data[CONF_PIN] = options.pop(CONF_PIN)
+        changed = True
     if changed:
-        hass.config_entries.async_update_entry(entry, data=data)
+        hass.config_entries.async_update_entry(entry, data=data, options=options)
 
     session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
     api = HondaLinkAPI(
         session,
         email=data[CONF_EMAIL],
         password=data[CONF_PASSWORD],
-        pin=entry.options.get(CONF_PIN, data.get(CONF_PIN)),
+        pin=data.get(CONF_PIN),
         vin=data[CONF_VIN],
         client_reg_key=data.get(CONF_CLIENT_REG_KEY),
         access_token=data.get(CONF_ACCESS_TOKEN),
@@ -121,7 +126,7 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if not bucket:
         return
     api = bucket[DATA_API]
-    api.pin = entry.options.get(CONF_PIN, entry.data.get(CONF_PIN)) or ""
+    api.pin = entry.data.get(CONF_PIN) or ""
     api.lock_command = entry.options.get(CONF_LOCK_COMMAND, DEFAULT_LOCK_COMMAND)
     api.unlock_command = entry.options.get(CONF_UNLOCK_COMMAND, DEFAULT_UNLOCK_COMMAND)
     bucket[DATA_COORDINATOR].update_interval = timedelta(
