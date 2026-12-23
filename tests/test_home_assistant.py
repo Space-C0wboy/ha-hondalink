@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock, patch
 import probatio
 import pytest
 from homeassistant.helpers import config_validation as cv
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.components.diagnostics import (
+    get_diagnostics_for_config_entry,
+)
 
 VIN = "TESTVIN0000000001"
 OPTIONS = {"scan_interval": 5, "lock_command": "alk", "unlock_command": "dulk"}
@@ -101,3 +105,73 @@ async def test_saving_options(hass, load, typed, expected):
     assert dict(entry.options) == OPTIONS
     assert entry.data["pin"] == expected
     assert await _pin_sent(hass, entry) == expected
+
+
+async def test_diagnostics_show_only_known_fields(hass, hass_client, load):
+    body = {
+        "odometer": {"value": "12000", "unit": "miles"},
+        "fuelLevel": {"currentLevel": {"value": "55"}, "driveRange": {"value": "210"}},
+        "doorStatus": {"firstRowDriver": {"openState": "closed", "lockState": "locked"}},
+        "warningLamps": {
+            "data": [{"messages": [{"condition": "ON", "messageText": "12V battery low"}]}]
+        },
+        "maintenanceMinder": {"messages": [{"code": "A1"}, "B2"]},
+        "batteryStatus": {"batteryVoltageStatus": "normal"},
+        "temperature": None,
+        "gpsData": {
+            "velocity": {"value": "0"},
+            "coordinate": {"latitude": "SECRET-lat", "longitude": "SECRET-lon"},
+            "address": "SECRET-street",
+        },
+        # Honda adds fields without notice; these stand for ones nobody has seen yet.
+        "customer": {"contactName": "SECRET-name", "status": "SECRET-status"},
+        "vehicleIdentifier": "SECRET-vin",
+        "homeDealer": [{"phone": "SECRET-phone"}],
+    }
+    dashboard = {
+        "status": "success",
+        "message": "SECRET-message",
+        "Header": {"ErrorCode": "0", "userId": "SECRET-user"},
+        "responseBody": body,
+    }
+    entry = await load(
+        data={
+            "pin": "SECRET-pin",
+            "country": "US",
+            "vehicle_info": {
+                "VIN": VIN,
+                "ModelYear": "2023",
+                "Alias Name": "SECRET-alias",
+                "LicensePlate": "SECRET-plate",
+            },
+        },
+        options=OPTIONS,
+        dashboard=dashboard,
+    )
+    coordinator = hass.data["hondalink"][entry.entry_id]["coordinator"]
+    coordinator.last_refresh_response = {
+        "status": "success",
+        "responseBody": {"commandStatus": "success", "requestedBy": "SECRET-requester"},
+    }
+    assert await async_setup_component(hass, "diagnostics", {})
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+
+    text = json.dumps(diag)
+    for secret in ("SECRET", VIN, "car@example.invalid", "pw-secret", "token-secret", "ident-sec"):
+        assert secret not in text
+    shown = diag["dashboard_latest"]["responseBody"]
+    assert shown["odometer"]["value"] == "12000"
+    assert shown["fuelLevel"] == body["fuelLevel"]
+    assert shown["doorStatus"] == body["doorStatus"]
+    assert shown["warningLamps"] == body["warningLamps"]
+    assert shown["maintenanceMinder"] == body["maintenanceMinder"]
+    assert shown["batteryStatus"] == body["batteryStatus"]
+    assert shown["temperature"] is None
+    assert shown["gpsData"]["velocity"] == {"value": "0"}
+    # A field the integration does not know still shows that it exists.
+    assert shown["customer"] == shown["odometer"]["unit"] == "**REDACTED**"
+    assert diag["dashboard_latest"]["Header"]["ErrorCode"] == "0"
+    assert diag["last_live_refresh"]["responseBody"]["commandStatus"] == "success"
+    assert diag["entry_options"] == OPTIONS
+    assert diag["entry_data"]["country"] == "US"
+    assert diag["entry_data"]["vehicle_info"]["ModelYear"] == "2023"
