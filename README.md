@@ -101,6 +101,7 @@ Earlier app-debugging notes may mention `email` and `device_description`, but th
 After setup, open the integration options to change:
 
 - Remote PIN (never shown; leave blank to keep the current one)
+- Remove the saved PIN (turns remote commands off until you enter one again)
 - Polling interval
 - Lock command code
 - Unlock command code

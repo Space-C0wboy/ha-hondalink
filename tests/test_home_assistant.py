@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import probatio
 import pytest
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.helpers import config_validation as cv
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -89,7 +90,8 @@ async def test_options_form_never_returns_the_pin(hass, load, stored_in):
     # The same serializer Home Assistant uses to send the form to a client.
     fields = probatio.to_field_list(form["data_schema"], custom_serializer=cv.custom_serializer)
     assert "pin" in {field["name"] for field in fields}
-    assert "8642" not in json.dumps(fields, default=str)
+    rest = {key: value for key, value in form.items() if key != "data_schema"}
+    assert "8642" not in json.dumps([fields, rest], default=str)
 
 
 @pytest.mark.parametrize(
@@ -105,6 +107,62 @@ async def test_saving_options(hass, load, typed, expected):
     assert dict(entry.options) == OPTIONS
     assert entry.data["pin"] == expected
     assert await _pin_sent(hass, entry) == expected
+
+
+async def test_blank_pin_keeps_an_option_never_moved_by_setup(hass):
+    """A disabled entry has never been set up by this version, so its PIN is still in the options."""
+    entry = MockConfigEntry(
+        domain="hondalink",
+        data={"vin": VIN, "pin": "1111"},
+        options={**OPTIONS, "pin": "2222"},
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(form["flow_id"], OPTIONS)
+    assert dict(entry.options) == OPTIONS
+    assert entry.data["pin"] == "2222"
+
+
+async def test_removing_the_pin_turns_remote_commands_off(hass, load):
+    entry = await load(data={"pin": "1111"})
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    fields = probatio.to_field_list(form["data_schema"], custom_serializer=cv.custom_serializer)
+    assert [field["default"] for field in fields if field["name"] == "remove_pin"] == [False]
+    await hass.config_entries.options.async_configure(
+        form["flow_id"], {**OPTIONS, "remove_pin": True}
+    )
+    await hass.async_block_till_done()
+    assert dict(entry.options) == OPTIONS
+    assert not entry.data["pin"]
+    assert await _pin_sent(hass, entry) is None
+
+
+async def test_new_pin_and_remove_pin_together_are_refused(hass, load):
+    entry = await load(data={"pin": "1111"}, options=OPTIONS)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    typed = {**OPTIONS, "scan_interval": 9, "pin": "3333", "remove_pin": True}
+    form = await hass.config_entries.options.async_configure(form["flow_id"], typed)
+    assert form["type"] == "form"
+    assert form["errors"] == {"remove_pin": "pin_and_remove"}
+    fields = probatio.to_field_list(form["data_schema"], custom_serializer=cv.custom_serializer)
+    assert "3333" not in json.dumps(fields, default=str)
+    # The other changes stay filled in.
+    assert [field["default"] for field in fields if field["name"] == "scan_interval"] == [9]
+    assert entry.data["pin"] == "1111"
+    assert dict(entry.options) == OPTIONS
+
+
+@pytest.mark.parametrize("where", ["gpsData", "odometer", "doorStatus", "warningLamps"])
+async def test_diagnostics_hide_text_where_an_object_belongs(hass, hass_client, load, where):
+    entry = await load(
+        data={"batteryStatus": "SECRET-battery"},
+        dashboard={"status": "success", "responseBody": {where: "SECRET-text"}},
+    )
+    assert await async_setup_component(hass, "diagnostics", {})
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert "SECRET" not in json.dumps(diag)
+    assert diag["dashboard_latest"]["responseBody"][where] == "**REDACTED**"
 
 
 async def test_diagnostics_show_only_known_fields(hass, hass_client, load):

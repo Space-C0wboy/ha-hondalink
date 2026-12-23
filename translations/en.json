@@ -46,14 +46,19 @@
         "title": "HondaLink options",
         "data": {
           "pin": "Remote PIN",
+          "remove_pin": "Remove the saved PIN",
           "scan_interval": "Polling interval in minutes",
           "lock_command": "Lock command code",
           "unlock_command": "Unlock command code"
         },
         "data_description": {
-          "pin": "Leave blank to keep the current PIN."
+          "pin": "Leave blank to keep the current PIN.",
+          "remove_pin": "Turns off lock, unlock, engine and other remote commands until you enter a PIN again."
         }
       }
+    },
+    "error": {
+      "pin_and_remove": "Enter a new PIN or remove the saved one, not both."
     }
   },
   "entity": {
