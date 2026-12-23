@@ -15,6 +15,9 @@ _VALUE = {"value": True}
 _STATUS = dict.fromkeys(
     ("status", "state", "condition", "value", "code", "text", "message", "messageText"), True
 )
+# These two come as an object or as plain text. Anywhere else, text in place of an object is redacted.
+_PLAIN = "(plain value)"
+_BATTERY = _MESSAGE = {_PLAIN: True, **_STATUS}
 _RESPONSE = {
     "status": True,
     "Header": {"ErrorCode": True},
@@ -25,7 +28,7 @@ _RESPONSE = {
         "fuelLevel": {"currentLevel": _VALUE, "driveRange": _VALUE},
         "odometer": _VALUE,
         "oilLife": _VALUE,
-        "maintenanceMinder": {"messages": _STATUS, "data": {"messages": _STATUS}},
+        "maintenanceMinder": {"messages": _MESSAGE, "data": {"messages": _MESSAGE}},
         "tireStatus": {"*": {"pressureData": _VALUE}},
         "temperature": {"cabin": _VALUE},
         "gpsData": {"velocity": _VALUE, "accuracy": {"radius": True}},
@@ -55,16 +58,18 @@ _ALLOWED = {
 }
 
 
-def _only_allowed(value: Any, allowed: dict[str, Any] | bool | None) -> Any:
+def _only_allowed(
+    value: Any, allowed: dict[str, Any] | bool | None, *, in_body: bool = False
+) -> Any:
     """`value` with everything outside `allowed` redacted. A list is treated like each of its items."""
     if value is None:
         return None
     if not allowed:
         return REDACTED
     if isinstance(value, list):
-        return [_only_allowed(item, allowed) for item in value]
+        return [_only_allowed(item, allowed, in_body=in_body) for item in value]
     if not isinstance(value, dict):
-        return value
+        return value if allowed is True or _PLAIN in allowed else REDACTED
     if allowed is True:
         return REDACTED
     return {
@@ -72,8 +77,9 @@ def _only_allowed(value: Any, allowed: dict[str, Any] | bool | None) -> Any:
             item,
             allowed.get(key)
             or allowed.get("*")
-            # The 12V battery sensor searches for its field, so its name is not fixed.
-            or (_STATUS if _looks_like_12v_battery_key(str(key)) else None),
+            # The 12V battery sensor searches the response body, so its field's name is not fixed.
+            or (_BATTERY if in_body and _looks_like_12v_battery_key(str(key)) else None),
+            in_body=in_body or key == "responseBody",
         )
         for key, item in value.items()
     }
