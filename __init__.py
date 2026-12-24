@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
-from .api import HondaLinkAPI, HondaLinkAuthError, HondaLinkError
+from .api import HondaLinkAPI, HondaLinkError, HondaLinkLoginError
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_CLIENT_REG_KEY,
@@ -86,7 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     try:
         await api.async_ensure_login()
-    except HondaLinkAuthError as err:
+    except HondaLinkLoginError as err:
         await session.close()
         raise ConfigEntryAuthFailed(str(err)) from err
     except HondaLinkError as err:

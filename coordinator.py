@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import HondaLinkAPI, HondaLinkAuthError, HondaLinkError
+from .api import HondaLinkAPI, HondaLinkError, HondaLinkLoginError
 from .const import CONF_SCAN_INTERVAL, CONF_VIN, DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self.entry, data={**self.entry.data, **auth_data}
                 )
             return data
-        except HondaLinkAuthError as err:
+        except HondaLinkLoginError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except HondaLinkError as err:
             raise UpdateFailed(str(err)) from err

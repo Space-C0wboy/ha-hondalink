@@ -58,6 +58,10 @@ class HondaLinkAuthError(HondaLinkError):
         self.status = status
 
 
+class HondaLinkLoginError(HondaLinkAuthError):
+    """The login itself was refused, so a new password can help. Other refusals can clear alone."""
+
+
 class HondaLinkCommandError(HondaLinkError):
     pass
 
@@ -186,19 +190,24 @@ class HondaLinkAPI:
         if not self.client_reg_key:
             await self.async_register_client()
 
-        data = await self._request_identity(
-            "POST",
-            "/hidas/rs/token/generate",
-            data={
-                "username": self.email,
-                "password": self.password,
-                "description": DEVICE_DESCRIPTION,
-                "client_reg_key": self.client_reg_key,
-            },
-        )
+        try:
+            data = await self._request_identity(
+                "POST",
+                "/hidas/rs/token/generate",
+                data={
+                    "username": self.email,
+                    "password": self.password,
+                    "description": DEVICE_DESCRIPTION,
+                    "client_reg_key": self.client_reg_key,
+                },
+            )
+        except HondaLinkAuthError as err:
+            if err.status != 401:
+                raise
+            raise HondaLinkLoginError("HondaLink login rejected", status=401) from err
 
         if data.get("request_status") != "success":
-            raise HondaLinkAuthError(f"Login failed: {_redact_payload(data)}")
+            raise HondaLinkLoginError(f"Login failed: {_redact_payload(data)}")
 
         token = data.get("token") or {}
         user = data.get("user") or {}

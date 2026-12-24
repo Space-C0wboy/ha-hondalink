@@ -2,18 +2,27 @@
 
 import json
 import time
+from datetime import timedelta
 from unittest.mock import AsyncMock, Mock, patch
 
 import probatio
 import pytest
-from custom_components.hondalink.api import HondaLinkCommandError, HondaLinkError
+from custom_components.hondalink.api import (
+    HondaLinkAuthError,
+    HondaLinkCommandError,
+    HondaLinkError,
+)
 from custom_components.hondalink.coordinator import HondaLinkDataUpdateCoordinator
-from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
@@ -206,6 +215,82 @@ async def test_refresh_button_reports_a_failed_refresh(hass, load, live_error, c
     if not cached_error:
         coordinator = hass.data["hondalink"][entry.entry_id]["coordinator"]
         assert coordinator.data["responseBody"] == {"new": 1}
+
+
+LOGIN_OK = {
+    "request_status": "success",
+    "token": {"access_token": "new-token", "expires_in": 3600},
+    "user": {"hidas_ident": "ident"},
+}
+
+
+def _honda(*, api, login=LOGIN_OK, register=None):
+    """A fake _send: each argument is the reply, or the HTTP status refused, for that endpoint."""
+
+    async def send(method, url, **kwargs):
+        if url.endswith("/client/register"):
+            reply = register or {"clientregistrationkey": {"client_reg_key": "key"}}
+        else:
+            reply = login if url.endswith("/token/generate") else api
+        if isinstance(reply, int):
+            raise HondaLinkAuthError("HondaLink authorization failed", status=reply)
+        return reply
+
+    return patch(f"{API}._send", side_effect=send)
+
+
+REFUSALS = pytest.mark.parametrize(
+    ("replies", "asks_password"),
+    [
+        ({"api": 403}, False),
+        ({"api": 401}, False),
+        ({"api": {"Header": {"ErrorCode": "401"}}}, False),
+        ({"api": 401, "register": 401}, False),
+        ({"api": 401, "login": 403}, False),
+        ({"api": 401, "login": 401}, True),
+        ({"api": 401, "login": {"request_status": "failure"}}, True),
+    ],
+    ids=["403", "401", "body_401", "register_401", "login_403", "login_401", "login_refused"],
+)
+
+
+@REFUSALS
+async def test_only_a_refused_login_stops_polling(hass, load, replies, asks_password):
+    entry = await load()
+    coordinator = hass.data["hondalink"][entry.entry_id]["coordinator"]
+    with _honda(**replies):
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+    assert not coordinator.last_update_success
+    assert bool(hass.config_entries.flow.async_progress()) is asks_password
+    # Honda works again: the next scheduled poll must find out by itself.
+    with _honda(api={"status": "success", "responseBody": {}}):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=1))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.last_update_success is not asks_password
+
+
+@REFUSALS
+async def test_only_a_refused_login_asks_for_the_password_at_setup(hass, replies, asks_password):
+    entry = MockConfigEntry(
+        domain="hondalink", data={"email": "car@example.invalid", "password": "pw", "vin": VIN}
+    )
+    entry.add_to_hass(hass)
+    with _honda(**replies):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    expected = ConfigEntryState.SETUP_ERROR if asks_password else ConfigEntryState.SETUP_RETRY
+    assert entry.state is expected
+    assert bool(hass.config_entries.flow.async_progress()) is asks_password
+
+
+@REFUSALS
+async def test_password_form_names_the_real_problem(hass, load, replies, asks_password):
+    entry = await load()
+    form = await entry.start_reauth_flow(hass)
+    with _honda(**replies):
+        form = await hass.config_entries.flow.async_configure(form["flow_id"], {"password": "pw"})
+    assert form["errors"] == {"base": "invalid_auth" if asks_password else "cannot_connect"}
 
 
 async def test_removing_the_pin_turns_remote_commands_off(hass, load):
