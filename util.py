@@ -372,3 +372,19 @@ def any_light_on(body: dict[str, Any]) -> bool | None:
             if str(item.get("lightState")).upper() != "OFF":
                 return True
     return False if found else None
+
+
+def any_warning_lamp_on(body: dict[str, Any]) -> bool | None:
+    found = False
+    for group in get_path(body, "warningLamps.data") or []:
+        if not isinstance(group, dict):
+            continue
+        for message in group.get("messages") or []:
+            if not isinstance(message, dict):
+                continue
+            condition = str(message.get("condition") or "").strip().upper()
+            if condition == "ON":
+                return True
+            if condition not in ("", "UNKNOWN"):
+                found = True
+    return False if found else None

@@ -131,6 +131,10 @@ HondaLink accepted the command, but the integration could not confirm the result
 
 The Refresh button now reports an error when the vehicle did not send live data or the state could not be read afterwards. The values shown can be old. A script or automation that presses this button stops at that step, unless the step has `continue_on_error: true`.
 
+### Warning lamp shows unknown
+
+HondaLink sent no known warning lamp state. The sensor used to show OK in that case. It now shows OK only when HondaLink reports at least one lamp and none is on. An automation that waits for this sensor to turn `off` does not run when it changes to `unknown`.
+
 ### No vehicle discovered
 
 Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login.

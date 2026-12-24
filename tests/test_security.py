@@ -410,6 +410,28 @@ class OpenStateTests(unittest.TestCase):
         self.assertIsNone(util.any_light_on({"lightStatus": {"head": {"lightState": "unknown"}}}))
 
 
+class WarningLampTests(unittest.TestCase):
+    def body(self, *conditions):
+        messages = [{"condition": condition} for condition in conditions]
+        return {"warningLamps": {"data": [{"messages": messages}]}}
+
+    def test_known_conditions(self):
+        self.assertIs(util.any_warning_lamp_on(self.body("OFF")), False)
+        self.assertIs(util.any_warning_lamp_on(self.body("OFF", "unknown")), False)
+        self.assertIs(util.any_warning_lamp_on(self.body("unknown", "OFF", "on")), True)
+
+    def test_no_reading_is_unknown_not_ok(self):
+        for body in (
+            {},
+            {"warningLamps": {"timestamp": "x"}},
+            {"warningLamps": {"data": []}},
+            {"warningLamps": {"data": [{"messages": None}]}},
+            self.body("unknown", None, ""),
+        ):
+            with self.subTest(body=body):
+                self.assertIsNone(util.any_warning_lamp_on(body))
+
+
 class EngineRunningTests(unittest.TestCase):
     def body(self, status):
         return {"remoteEngineStart": {"vehicleStartEvent": {"resStatus": status}}}
