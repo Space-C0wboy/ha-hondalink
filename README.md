@@ -82,6 +82,7 @@ The integration currently follows this sequence:
 4. Poll latest vehicle state from `POST /REST/NGT/CIG/dbd/latest/{VIN}`.
 5. Send remote CIG commands through `POST /REST/NGT/CIG/{engine}/async/{command}`.
 6. Poll command results from `GET /REST/NGT/CIG/{engine}/results/{request_id}`.
+7. After a successful lock, unlock, engine start, or engine stop, ask the vehicle for a live update through `POST /REST/NGT/CIG/dbd/async`, then read the state again. The action finishes after this update, which can take up to about a minute longer. If the update fails, the command still counts as successful, a warning is logged, and the state can stay old until the next update.
 
 ### Token Generation
 

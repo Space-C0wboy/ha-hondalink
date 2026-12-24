@@ -11,6 +11,7 @@ from custom_components.hondalink.coordinator import HondaLinkDataUpdateCoordinat
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.diagnostics import (
@@ -56,6 +57,7 @@ async def _pin_sent(hass, entry):
     command = AsyncMock()
     with (
         patch(f"{API}._async_cig_command", command),
+        patch(f"{API}.async_request_dashboard_update", AsyncMock()),
         patch(f"{API}.async_get_dashboard_latest", AsyncMock(return_value={"status": "success"})),
     ):
         entity_id = hass.states.async_entity_ids("lock")[0]
@@ -138,6 +140,40 @@ async def test_failed_command_refreshes_the_state_before_it_reports(error):
     with pytest.raises(HomeAssistantError, match="result unknown"):
         await HondaLinkDataUpdateCoordinator._run_command(coordinator, unlock)
     coordinator.async_request_refresh.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("domain", "service", "entity", "live"),
+    [
+        ("lock", "unlock", "lock", True),
+        ("lock", "lock", "lock", True),
+        ("button", "press", "start_engine", True),
+        ("button", "press", "stop_engine", True),
+        ("button", "press", "horn", False),
+    ],
+)
+@pytest.mark.parametrize("error", [None, HondaLinkError("car unreachable")], ids=["ok", "failed"])
+async def test_state_commands_get_live_data_before_reading_the_cache(
+    hass, load, domain, service, entity, live, error
+):
+    entry = await load(data={"pin": "1111"})
+    unique_id = f"{VIN}_{'doors_lock' if domain == 'lock' else entity}"
+    entity_id = er.async_get(hass).async_get_entity_id(domain, "hondalink", unique_id)
+    calls = Mock()
+    calls.command = AsyncMock()
+    calls.live = AsyncMock(side_effect=error)
+    calls.cached = AsyncMock(return_value={"status": "success", "responseBody": {"new": 1}})
+    with (
+        patch(f"{API}._async_cig_command", calls.command),
+        patch(f"{API}.async_request_dashboard_update", calls.live),
+        patch(f"{API}.async_get_dashboard_latest", calls.cached),
+    ):
+        # A failed live update must not make the command look failed.
+        await hass.services.async_call(domain, service, {"entity_id": entity_id}, blocking=True)
+    names = [call[0] for call in calls.mock_calls]
+    assert names == ["command", *(["live"] if live else []), "cached"]
+    coordinator = hass.data["hondalink"][entry.entry_id]["coordinator"]
+    assert coordinator.data["responseBody"] == {"new": 1}
 
 
 async def test_removing_the_pin_turns_remote_commands_off(hass, load):

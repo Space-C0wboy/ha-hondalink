@@ -56,16 +56,16 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         await self.async_refresh()
 
     async def async_start_engine(self) -> None:
-        await self._run_command(self.api.async_start_engine)
+        await self._run_command(self.api.async_start_engine, changes_state=True)
 
     async def async_stop_engine(self) -> None:
-        await self._run_command(self.api.async_stop_engine)
+        await self._run_command(self.api.async_stop_engine, changes_state=True)
 
     async def async_lock(self) -> None:
-        await self._run_command(self.api.async_lock)
+        await self._run_command(self.api.async_lock, changes_state=True)
 
     async def async_unlock(self) -> None:
-        await self._run_command(self.api.async_unlock)
+        await self._run_command(self.api.async_unlock, changes_state=True)
 
     async def async_horn(self) -> None:
         await self._run_command(self.api.async_horn)
@@ -76,7 +76,7 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_stop_horn_lights(self) -> None:
         await self._run_command(self.api.async_stop_horn_lights)
 
-    async def _run_command(self, command) -> None:
+    async def _run_command(self, command, *, changes_state: bool = False) -> None:
         try:
             await command()
         except HondaLinkError as err:
@@ -84,4 +84,9 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # The car may have acted anyway, so read the state before reporting the error.
             await self.async_request_refresh()
             raise HomeAssistantError(str(err)) from err
-        await self.async_request_refresh()
+        if changes_state:
+            # Honda's cached dashboard can keep the old state, so ask the car for a new one first.
+            # The command itself worked: a failed update must not make it look failed.
+            await self.async_force_refresh()
+        else:
+            await self.async_request_refresh()
