@@ -419,12 +419,22 @@ class HondaLinkAPI:
     ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         last_data: dict[str, Any] = {}
+        last_error: HondaLinkError | None = None
 
         while time.monotonic() < deadline:
-            data = await self._request_api(
-                "GET",
-                f"/REST/NGT/CIG/{engine}/results/{request_id}",
-            )
+            try:
+                data = await self._request_api(
+                    "GET",
+                    f"/REST/NGT/CIG/{engine}/results/{request_id}",
+                )
+            except HondaLinkAuthError as err:
+                last_error = err
+                break
+            except HondaLinkError as err:
+                # Honda already accepted the request: a failed check says nothing about the car.
+                last_error = err
+                await asyncio.sleep(poll_interval)
+                continue
             last_data = data
             status = _command_status(data)
 
@@ -435,9 +445,11 @@ class HondaLinkAPI:
 
             await asyncio.sleep(poll_interval)
 
+        # Keep last_error's text out: its error code could make async_lock/async_unlock send again.
         raise HondaLinkCommandError(
-            f"Command timed out waiting for completion: {_redact_payload(last_data)}"
-        )
+            "Command accepted, but the result is unknown. Check the vehicle before you send it "
+            f"again: {_redact_payload(last_data)}"
+        ) from last_error
 
     async def _request_identity(
         self,

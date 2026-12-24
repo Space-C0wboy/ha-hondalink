@@ -79,7 +79,9 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _run_command(self, command) -> None:
         try:
             await command()
-        except HondaLinkCommandError as err:
+        except HondaLinkError as err:
             _LOGGER.warning("HondaLink %s failed: %s", command.__name__, err)
+            # The car may have acted anyway, so read the state before reporting the error.
+            await self.async_request_refresh()
             raise HomeAssistantError(str(err)) from err
         await self.async_request_refresh()

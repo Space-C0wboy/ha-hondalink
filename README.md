@@ -122,6 +122,10 @@ HondaLink connection failed during config flow
 
 Confirm that the same email, password, and remote PIN work in the HondaLink mobile app. Some HondaLink accounts may require accepting updated terms or completing account verification in the app before API login succeeds.
 
+### Command accepted, but the result is unknown
+
+HondaLink accepted the command, but the integration could not confirm the result, for example because the status checks failed. The vehicle may still carry it out. Check the vehicle before you send the command again.
+
 ### No vehicle discovered
 
 Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login.

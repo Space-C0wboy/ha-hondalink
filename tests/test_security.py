@@ -6,7 +6,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 # Load the API without importing Home Assistant's integration entrypoint.
 pkg = types.ModuleType("hondalink_test_package")
@@ -237,6 +237,51 @@ class CommandResultTests(unittest.IsolatedAsyncioTestCase):
             await api._poll_cig_result("eng", "test-request", 1, 0)
         self.assertIn("0001-01-1151", str(caught.exception))
         self.assertNotIn("private-password", str(caught.exception))
+
+    async def test_failed_status_check_does_not_end_the_wait(self):
+        api = client()
+        api._request_api = AsyncMock(
+            side_effect=[
+                {"status": "success", "responseBody": {"cigServiceRequestId": "test-request"}},
+                Error("HondaLink connection failed or timed out"),
+                {"status": "success", "responseBody": {"commandStatus": "completed"}},
+            ]
+        )
+        result = await api._async_cig_command("eng", "srt", {}, poll_interval=0)
+        self.assertEqual(result.response["responseBody"]["commandStatus"], "completed")
+        self.assertEqual(
+            [c.args[0] for c in api._request_api.await_args_list], ["POST", "GET", "GET"]
+        )
+
+    async def test_status_checks_failing_until_deadline_never_resend_a_lock(self):
+        api = client()
+        api.vin = "test-vin"
+        api.lock_command = api_module.LEGACY_LOCK_COMMAND
+        posts = []
+
+        async def request(method, path, **kwargs):
+            if method == "POST":
+                posts.append(path)
+                return {"status": "success", "responseBody": {"cigServiceRequestId": "id"}}
+            # This code in a rejected submission makes async_lock try the other lock command.
+            raise Error("HondaLink request failed: HTTP 500 error codes: 0x01130009")
+
+        api._request_api = request
+        with (
+            patch.object(api_module.time, "monotonic", side_effect=[0, 1, 2, 76]),
+            patch.object(api_module.asyncio, "sleep", AsyncMock()) as sleep,
+            self.assertRaisesRegex(Error, "accepted, but the result is unknown"),
+        ):
+            await api.async_lock()
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(sleep.await_count, 2)
+
+    async def test_auth_failure_on_status_check_stops_polling(self):
+        api = client()
+        api._request_api = AsyncMock(side_effect=AuthError("rejected", status=403))
+        with self.assertRaisesRegex(Error, "accepted, but the result is unknown"):
+            await api._poll_cig_result("eng", "test-request", 1, 0)
+        self.assertEqual(api._request_api.await_count, 1)
 
     async def test_pending_without_request_id_is_not_success(self):
         api = client()

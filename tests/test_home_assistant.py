@@ -2,11 +2,14 @@
 
 import json
 import time
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import probatio
 import pytest
+from custom_components.hondalink.api import HondaLinkCommandError, HondaLinkError
+from custom_components.hondalink.coordinator import HondaLinkDataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntryDisabler
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -122,6 +125,19 @@ async def test_blank_pin_keeps_an_option_never_moved_by_setup(hass):
     await hass.config_entries.options.async_configure(form["flow_id"], OPTIONS)
     assert dict(entry.options) == OPTIONS
     assert entry.data["pin"] == "2222"
+
+
+@pytest.mark.parametrize("error", [HondaLinkError, HondaLinkCommandError])
+async def test_failed_command_refreshes_the_state_before_it_reports(error):
+    """The car may have acted although the command looks failed."""
+
+    async def unlock():
+        raise error("result unknown")
+
+    coordinator = Mock(async_request_refresh=AsyncMock())
+    with pytest.raises(HomeAssistantError, match="result unknown"):
+        await HondaLinkDataUpdateCoordinator._run_command(coordinator, unlock)
+    coordinator.async_request_refresh.assert_awaited_once()
 
 
 async def test_removing_the_pin_turns_remote_commands_off(hass, load):
