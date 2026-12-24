@@ -224,9 +224,19 @@ async def test_refresh_button_reports_a_failed_refresh(hass, load, live_error, c
         {"status": "success", "responseBody": "text"},
         {"status": "success"},
         {"status": "in_progress", "responseBody": {}},
+        {"status": "success", "responseBody": {}},
         {"status": "success", "responseBody": {"commandStatus": "failed"}},
+        {"status": "success", "responseBody": {"status": "failure"}},
     ],
-    ids=["list", "string", "missing", "pending_without_id", "failed_inside"],
+    ids=[
+        "list",
+        "string",
+        "missing",
+        "pending_without_id",
+        "success_outside_only",
+        "failed_inside",
+        "failure_inside",
+    ],
 )
 async def test_unusable_live_reply_is_a_failed_refresh_not_a_failed_unlock(hass, load, reply):
     entry = await load(data={"pin": "1111"})
@@ -249,6 +259,17 @@ async def test_unusable_live_reply_is_a_failed_refresh_not_a_failed_unlock(hass,
         with pytest.raises(HomeAssistantError, match="refresh failed"):
             await hass.services.async_call("button", "press", {"entity_id": refresh}, blocking=True)
     assert cached.await_count == 2
+
+
+async def test_refresh_button_accepts_a_live_reply_that_is_already_complete(hass, load):
+    await load()
+    refresh = er.async_get(hass).async_get_entity_id("button", "hondalink", f"{VIN}_refresh")
+    reply = {"status": "success", "responseBody": {"commandStatus": "completed"}}
+    with (
+        patch(f"{API}._request_api", AsyncMock(return_value=reply)),
+        patch(f"{API}.async_get_dashboard_latest", AsyncMock(return_value=reply)),
+    ):
+        await hass.services.async_call("button", "press", {"entity_id": refresh}, blocking=True)
 
 
 LOGIN_OK = {

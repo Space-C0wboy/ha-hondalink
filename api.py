@@ -301,7 +301,13 @@ class HondaLinkAPI:
                 raise last_error
             raise HondaLinkError("Dashboard refresh request failed")
 
-        return await self._finish_cig_request("dbd", data, timeout=60, poll_interval=3)
+        result = await self._finish_cig_request("dbd", data, timeout=60, poll_interval=3)
+        # Without a request ID, only a status inside the body can say that the car answered.
+        if not result.request_id and not _command_status({"responseBody": data["responseBody"]}):
+            raise HondaLinkCommandError(
+                f"Live update unconfirmed: no request ID; {_redact_payload(data)}"
+            )
+        return result
 
     async def async_start_engine(self, *, extend: bool = False) -> HondaLinkCommandResult:
         return await self._async_cig_command(
