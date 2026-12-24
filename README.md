@@ -23,7 +23,7 @@ This integration uses the HondaLink Android app API flow, observed while debuggi
 - Buttons for engine start, engine stop, horn, lights, stop horn/lights, and refresh
 - Device tracker from vehicle GPS data when returned by the HondaLink API, with Honda's photo of the vehicle
 - Re-authentication prompt when the HondaLink password changes
-- Redacted diagnostics download (credentials, tokens, VIN, email, and GPS coordinates removed)
+- Redacted diagnostics download (only the fields the integration reads keep their values; credentials, tokens, VIN, email, GPS coordinates, and any field Honda adds are listed by name only)
 - Configurable lock and unlock command codes for vehicles or markets that use alternate CIG command names
 
 ## Status
@@ -100,7 +100,8 @@ Earlier app-debugging notes may mention `email` and `device_description`, but th
 
 After setup, open the integration options to change:
 
-- Remote PIN
+- Remote PIN (never shown; leave blank to keep the current one)
+- Remove the saved PIN (turns remote commands off until you enter one again)
 - Polling interval
 - Lock command code
 - Unlock command code

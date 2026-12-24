@@ -25,6 +25,7 @@ from .const import (
     CONF_PASSWORD,
     CONF_PIN,
     CONF_REFRESH_TOKEN,
+    CONF_REMOVE_PIN,
     CONF_SCAN_INTERVAL,
     CONF_SESSION_ID,
     CONF_UNLOCK_COMMAND,
@@ -166,7 +167,7 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 async_get_clientsession(self.hass),
                 email=entry.data[CONF_EMAIL],
                 password=user_input[CONF_PASSWORD],
-                pin=entry.options.get(CONF_PIN, entry.data.get(CONF_PIN)),
+                pin=entry.data.get(CONF_PIN),
                 vin=entry.data[CONF_VIN],
             )
             try:
@@ -281,18 +282,32 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 class HondaLinkOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-
         options = self.config_entry.options
         data = self.config_entry.data
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            # The PIN is kept with the other credentials in entry.data; blank keeps the current one.
+            user_input = dict(user_input)
+            pin = user_input.pop(CONF_PIN, "").strip()
+            remove = user_input.pop(CONF_REMOVE_PIN, False)
+            if pin and remove:
+                errors[CONF_REMOVE_PIN] = "pin_and_remove"
+                options = user_input  # Keep the other changes filled in.
+            else:
+                if not pin and not remove:
+                    pin = options.get(CONF_PIN, data.get(CONF_PIN))
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry, data={**data, CONF_PIN: pin}
+                )
+                return self.async_create_entry(title="", data=user_input)
+
         schema = vol.Schema(
             {
-                vol.Required(
-                    CONF_PIN, default=options.get(CONF_PIN, data.get(CONF_PIN, ""))
-                ): selector.TextSelector(
+                # No default: Home Assistant sends form defaults to the client in clear.
+                vol.Optional(CONF_PIN): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 ),
+                vol.Optional(CONF_REMOVE_PIN, default=False): bool,
                 vol.Required(
                     CONF_SCAN_INTERVAL,
                     default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
@@ -306,4 +321,4 @@ class HondaLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 ): vol.In([DEFAULT_UNLOCK_COMMAND, "ulk"]),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

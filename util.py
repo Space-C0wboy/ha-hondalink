@@ -3,6 +3,44 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+# Where the 12V battery status has been seen, and the keys a status object can hold it under.
+BATTERY_STATUS_PATHS = (
+    "12VBatteryStatus",
+    "12VBattery.status",
+    "12VBattery.value",
+    "twelveVoltBatteryStatus",
+    "twelveVoltBattery.status",
+    "twelveVoltBattery.value",
+    "auxBatteryStatus",
+    "auxBattery.status",
+    "auxBattery.value",
+    "auxiliaryBatteryStatus",
+    "auxiliaryBattery.status",
+    "auxiliaryBattery.value",
+    "battery12VStatus",
+    "battery12V.status",
+    "battery12V.value",
+    "batteryStatus12V",
+    "batteryVoltageStatus",
+    "batteryStatus.batteryVoltageStatus",
+    "batteryStatus.batteryChargeStatus",
+    "batteryStatus.status",
+    "batteryStatus.value",
+)
+STATUS_NODE_KEYS = (
+    "status",
+    "state",
+    "condition",
+    "value",
+    "text",
+    "displayValue",
+    "message",
+    "messageText",
+    "statusText",
+    "displayText",
+    "description",
+)
+
 
 def get_path(data: dict[str, Any], path: str, default: Any = None) -> Any:
     cur: Any = data
@@ -50,19 +88,7 @@ def first_path(data: dict[str, Any], paths: tuple[str, ...]) -> Any:
 def value_from_status_node(value: Any) -> Any:
     if not isinstance(value, dict):
         return value
-    for key in (
-        "status",
-        "state",
-        "condition",
-        "value",
-        "text",
-        "displayValue",
-        "message",
-        "messageText",
-        "statusText",
-        "displayText",
-        "description",
-    ):
+    for key in STATUS_NODE_KEYS:
         item = value.get(key)
         if item not in (None, "", "unknown"):
             return value_from_status_node(item)
@@ -74,32 +100,7 @@ def find_12v_battery_status(data: dict[str, Any]) -> Any:
     if warning_lamp_status not in (None, "", "unknown"):
         return warning_lamp_status
 
-    direct = first_path(
-        data,
-        (
-            "12VBatteryStatus",
-            "12VBattery.status",
-            "12VBattery.value",
-            "twelveVoltBatteryStatus",
-            "twelveVoltBattery.status",
-            "twelveVoltBattery.value",
-            "auxBatteryStatus",
-            "auxBattery.status",
-            "auxBattery.value",
-            "auxiliaryBatteryStatus",
-            "auxiliaryBattery.status",
-            "auxiliaryBattery.value",
-            "battery12VStatus",
-            "battery12V.status",
-            "battery12V.value",
-            "batteryStatus12V",
-            "batteryVoltageStatus",
-            "batteryStatus.batteryVoltageStatus",
-            "batteryStatus.batteryChargeStatus",
-            "batteryStatus.status",
-            "batteryStatus.value",
-        ),
-    )
+    direct = first_path(data, BATTERY_STATUS_PATHS)
     if direct not in (None, "", "unknown"):
         return value_from_status_node(direct)
     text_status = _find_12v_text_status(data)
