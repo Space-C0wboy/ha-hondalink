@@ -176,6 +176,38 @@ async def test_state_commands_get_live_data_before_reading_the_cache(
     assert coordinator.data["responseBody"] == {"new": 1}
 
 
+@pytest.mark.parametrize(
+    ("live_error", "cached_error"),
+    [
+        (None, None),
+        (HondaLinkError("car unreachable"), None),
+        (HondaLinkCommandError("car unreachable"), None),
+        (None, HondaLinkError("car unreachable")),
+    ],
+    ids=["ok", "request_failed", "command_failed", "cached_read_failed"],
+)
+async def test_refresh_button_reports_a_failed_refresh(hass, load, live_error, cached_error):
+    entry = await load()
+    entity_id = er.async_get(hass).async_get_entity_id("button", "hondalink", f"{VIN}_refresh")
+    cached = AsyncMock(
+        return_value={"status": "success", "responseBody": {"new": 1}}, side_effect=cached_error
+    )
+    press = hass.services.async_call("button", "press", {"entity_id": entity_id}, blocking=True)
+    with (
+        patch(f"{API}.async_request_dashboard_update", AsyncMock(side_effect=live_error)),
+        patch(f"{API}.async_get_dashboard_latest", cached),
+    ):
+        if live_error or cached_error:
+            with pytest.raises(HomeAssistantError, match="refresh failed: car unreachable"):
+                await press
+        else:
+            await press
+    cached.assert_awaited_once()
+    if not cached_error:
+        coordinator = hass.data["hondalink"][entry.entry_id]["coordinator"]
+        assert coordinator.data["responseBody"] == {"new": 1}
+
+
 async def test_removing_the_pin_turns_remote_commands_off(hass, load):
     entry = await load(data={"pin": "1111"})
     form = await hass.config_entries.options.async_init(entry.entry_id)

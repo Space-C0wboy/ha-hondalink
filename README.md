@@ -127,6 +127,10 @@ Confirm that the same email, password, and remote PIN work in the HondaLink mobi
 
 HondaLink accepted the command, but the integration could not confirm the result, for example because the status checks failed. The vehicle may still carry it out. Check the vehicle before you send the command again.
 
+### HondaLink refresh failed
+
+The Refresh button now reports an error when the vehicle did not send live data or the state could not be read afterwards. The values shown can be old. A script or automation that presses this button stops at that step, unless the step has `continue_on_error: true`.
+
 ### No vehicle discovered
 
 Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login.
