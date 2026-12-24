@@ -302,10 +302,22 @@ REFUSALS = pytest.mark.parametrize(
         ({"api": {"Header": {"ErrorCode": "401"}}}, False),
         ({"api": 401, "register": 401}, False),
         ({"api": 401, "login": 403}, False),
+        ({"api": 401, "login": {}}, False),
+        ({"api": 401, "login": {"request_status": " "}}, False),
         ({"api": 401, "login": 401}, True),
         ({"api": 401, "login": {"request_status": "failure"}}, True),
     ],
-    ids=["403", "401", "body_401", "register_401", "login_403", "login_401", "login_refused"],
+    ids=[
+        "403",
+        "401",
+        "body_401",
+        "register_401",
+        "login_403",
+        "login_empty",
+        "login_blank_status",
+        "login_401",
+        "login_refused",
+    ],
 )
 
 

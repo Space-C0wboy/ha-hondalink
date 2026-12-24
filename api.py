@@ -206,7 +206,10 @@ class HondaLinkAPI:
                 raise
             raise HondaLinkLoginError("HondaLink login rejected", status=401) from err
 
+        if not _lower_status(data.get("request_status")):
+            raise HondaLinkAuthError(f"Login reply has no status: {_redact_payload(data)}")
         if data.get("request_status") != "success":
+            # shortcut: an outage reported here also asks for the password, until Honda's codes are known.
             raise HondaLinkLoginError(f"Login failed: {_redact_payload(data)}")
 
         token = data.get("token") or {}

@@ -125,7 +125,7 @@ Confirm that the same email, password, and remote PIN work in the HondaLink mobi
 
 ### HondaLink authorization failed
 
-HondaLink accepted the login but refused the request, or its gateway refused the login request itself. A new password does not help, so the integration does not ask for one. It tries again at the next poll, and the entities are unavailable until a poll works. Home Assistant asks for the password only when HondaLink rejects the login. An automation that waits for the password prompt should also watch for unavailable entities.
+HondaLink accepted the login but refused the request, or its gateway refused the login request itself, or the login reply had no status. A new password does not help, so the integration does not ask for one. It tries again at the next poll, and the entities are unavailable until a poll works. Home Assistant asks for the password only when HondaLink rejects the login. Any login status other than success counts as a rejection, so a fault that HondaLink reports that way still asks for the password. An automation that waits for the password prompt should also watch for unavailable entities.
 
 ### Command accepted, but the result is unknown
 
