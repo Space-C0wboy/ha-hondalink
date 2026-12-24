@@ -217,6 +217,40 @@ async def test_refresh_button_reports_a_failed_refresh(hass, load, live_error, c
         assert coordinator.data["responseBody"] == {"new": 1}
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"status": "success", "responseBody": ["text"]},
+        {"status": "success", "responseBody": "text"},
+        {"status": "success"},
+        {"status": "in_progress", "responseBody": {}},
+        {"status": "success", "responseBody": {"commandStatus": "failed"}},
+    ],
+    ids=["list", "string", "missing", "pending_without_id", "failed_inside"],
+)
+async def test_unusable_live_reply_is_a_failed_refresh_not_a_failed_unlock(hass, load, reply):
+    entry = await load(data={"pin": "1111"})
+    registry = er.async_get(hass)
+    lock = registry.async_get_entity_id("lock", "hondalink", f"{VIN}_doors_lock")
+    refresh = registry.async_get_entity_id("button", "hondalink", f"{VIN}_refresh")
+    coordinator = hass.data["hondalink"][entry.entry_id]["coordinator"]
+    cached = AsyncMock(return_value={"status": "success", "responseBody": {"new": 1}})
+
+    async def request(method, path, **kwargs):
+        return reply if "/dbd/" in path else {"status": "success", "responseBody": {}}
+
+    with (
+        patch(f"{API}._request_api", side_effect=request),
+        patch(f"{API}.async_get_dashboard_latest", cached),
+    ):
+        await hass.services.async_call("lock", "unlock", {"entity_id": lock}, blocking=True)
+        cached.assert_awaited_once()
+        assert coordinator.data["responseBody"] == {"new": 1}
+        with pytest.raises(HomeAssistantError, match="refresh failed"):
+            await hass.services.async_call("button", "press", {"entity_id": refresh}, blocking=True)
+    assert cached.await_count == 2
+
+
 LOGIN_OK = {
     "request_status": "success",
     "token": {"access_token": "new-token", "expires_in": 3600},

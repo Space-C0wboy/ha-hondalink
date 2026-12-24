@@ -301,19 +301,7 @@ class HondaLinkAPI:
                 raise last_error
             raise HondaLinkError("Dashboard refresh request failed")
 
-        response_body = data.get("responseBody") or {}
-        request_id = response_body.get("cigServiceRequestId")
-        status = _lower_status(data.get("status"))
-
-        if status not in ("success", "in_progress", ""):
-            message = _redact_payload(data)
-            raise HondaLinkCommandError(message)
-
-        if not request_id:
-            return HondaLinkCommandResult(None, data)
-
-        result = await self._poll_cig_result("dbd", request_id, timeout=60, poll_interval=3)
-        return HondaLinkCommandResult(request_id, result)
+        return await self._finish_cig_request("dbd", data, timeout=60, poll_interval=3)
 
     async def async_start_engine(self, *, extend: bool = False) -> HondaLinkCommandResult:
         return await self._async_cig_command(
@@ -398,6 +386,16 @@ class HondaLinkAPI:
             )
         except HondaLinkError as err:
             raise HondaLinkCommandError(str(err)) from err
+        return await self._finish_cig_request(engine, data, timeout, poll_interval)
+
+    async def _finish_cig_request(
+        self,
+        engine: str,
+        data: dict[str, Any],
+        timeout: int,
+        poll_interval: int,
+    ) -> HondaLinkCommandResult:
+        """Check Honda's reply to a submitted request, then wait for its result."""
         response_body = data.get("responseBody")
         if not isinstance(response_body, dict):
             raise HondaLinkCommandError(
