@@ -150,6 +150,7 @@ Enter the VIN manually in the setup form. The integration will still try to fetc
 - Honda may rotate or revoke those app-level credentials at any time. If that happens, authentication can stop working for all users until the integration is updated.
 - Do not share logs or diagnostics that include tokens, remote PIN, VIN, or GPS coordinates.
 - Remote commands can physically affect your vehicle. Use this only with your own HondaLink account and vehicle.
+- While a remote PIN is saved, unlock and engine start have no extra confirmation or separate switch: any Home Assistant user, automation or assistant that can control these entities can use them. Do not expose them to voice assistants or to people who should not have that access. The "Remove the saved PIN" option turns all remote commands off.
 
 ## Support
 
