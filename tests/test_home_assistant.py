@@ -533,3 +533,14 @@ async def test_distances_and_speed_use_the_unit_honda_sends(hass, load, unit, in
         entity_id = registry.async_get_entity_id("sensor", "hondalink", f"{VIN}_{key}")
         state = hass.states.get(entity_id)
         assert float(state.state) == pytest.approx(100 * in_km, abs=0.5), key
+
+
+@pytest.mark.parametrize("accuracy", [{}, {"radius": "unknown"}], ids=["missing", "unknown"])
+async def test_location_updates_without_an_accuracy(hass, load, accuracy):
+    coordinate = {"latitude": "33,30,0", "longitude": "-86,48,0"}
+    body = {"gpsData": {"coordinate": coordinate, "accuracy": accuracy}}
+    await load(dashboard={"status": "success", "responseBody": body})
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("device_tracker", "hondalink", f"{VIN}_location")
+    state = hass.states.get(entity_id)
+    assert (state.attributes["latitude"], state.attributes["gps_accuracy"]) == (33.5, 0)
