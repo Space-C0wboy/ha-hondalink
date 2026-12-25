@@ -544,3 +544,33 @@ async def test_location_updates_without_an_accuracy(hass, load, accuracy):
     entity_id = registry.async_get_entity_id("device_tracker", "hondalink", f"{VIN}_location")
     state = hass.states.get(entity_id)
     assert (state.attributes["latitude"], state.attributes["gps_accuracy"]) == (33.5, 0)
+
+
+@pytest.mark.parametrize("fails_at", [None, "login", "first_refresh"])
+async def test_home_assistant_releases_the_session_itself(hass, caplog, fails_at):
+    """Home Assistant detaches its sessions on unload; calling close() only logs a misuse report."""
+    entry = MockConfigEntry(
+        domain="hondalink",
+        data={"email": "car@example.invalid", "password": "pw", "vin": VIN},
+    )
+    entry.add_to_hass(hass)
+    sessions = []
+
+    async def _login(api):
+        sessions.append(api.session)
+        if fails_at == "login":
+            raise HondaLinkError("down")
+
+    latest = AsyncMock(return_value={"status": "success", "responseBody": {}})
+    if fails_at == "first_refresh":
+        latest.side_effect = HondaLinkError("down")
+    with (
+        patch(f"{API}.async_ensure_login", _login),
+        patch(f"{API}.async_get_dashboard_latest", latest),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id) is (fails_at is None)
+        await hass.async_block_till_done()
+        if fails_at is None:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+    assert sessions[0].closed
+    assert "closes the Home Assistant aiohttp session" not in caplog.text
