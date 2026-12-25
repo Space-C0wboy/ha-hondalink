@@ -495,3 +495,25 @@ async def test_diagnostics_show_only_known_fields(hass, hass_client, load):
     assert diag["entry_options"] == OPTIONS
     assert diag["entry_data"]["country"] == "US"
     assert diag["entry_data"]["vehicle_info"]["ModelYear"] == "2023"
+
+
+@pytest.mark.parametrize(
+    ("info", "found", "result"),
+    [
+        ({}, None, "reauth_successful"),
+        ({"VIN": VIN}, {"VIN": VIN}, "reauth_successful"),
+        ({"VIN": VIN}, None, "vehicle_not_found"),
+    ],
+    ids=["typed_vin", "found_by_vin", "car_gone"],
+)
+async def test_reauth_of_a_car_that_discovery_does_not_list(hass, load, info, found, result):
+    entry = await load(data={"vehicle_info": info})
+    form = await entry.start_reauth_flow(hass)
+    with (
+        _honda(api={"status": "success", "responseBody": {}}),
+        patch(f"{API}.async_get_vehicles", AsyncMock(return_value=[])),
+        patch(f"{API}.async_get_vehicle_by_vin", AsyncMock(return_value=found)),
+    ):
+        done = await hass.config_entries.flow.async_configure(form["flow_id"], {"password": "new"})
+        await hass.async_block_till_done()
+    assert (done.get("reason") or done["errors"]["base"]) == result

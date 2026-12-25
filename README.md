@@ -141,7 +141,7 @@ HondaLink sent no known warning lamp state. The sensor used to show OK in that c
 
 ### No vehicle discovered
 
-Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login.
+Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login. If Honda sends none, re-authentication does not require the car to be in your vehicle list.
 
 ## Security
 

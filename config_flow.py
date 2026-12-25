@@ -173,8 +173,13 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 await api.async_login()
                 vehicles = await api.async_get_vehicles()
-                if not any(
-                    v.get("VIN", "").upper() == entry.data[CONF_VIN].upper() for v in vehicles
+                vin = entry.data[CONF_VIN].upper()
+                # Setup accepts a typed VIN that Honda gave no details for, so only a car
+                # with saved details can be reported as gone.
+                if (
+                    entry.data.get(CONF_VEHICLE_INFO)
+                    and not any(v.get("VIN", "").upper() == vin for v in vehicles)
+                    and not await api.async_get_vehicle_by_vin(vin)
                 ):
                     errors["base"] = "vehicle_not_found"
             except HondaLinkLoginError:
