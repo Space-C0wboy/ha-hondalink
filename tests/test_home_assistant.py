@@ -495,3 +495,82 @@ async def test_diagnostics_show_only_known_fields(hass, hass_client, load):
     assert diag["entry_options"] == OPTIONS
     assert diag["entry_data"]["country"] == "US"
     assert diag["entry_data"]["vehicle_info"]["ModelYear"] == "2023"
+
+
+@pytest.mark.parametrize(
+    ("info", "found", "result"),
+    [
+        ({}, None, "reauth_successful"),
+        ({"VIN": VIN}, {"VIN": VIN}, "reauth_successful"),
+        ({"VIN": VIN}, None, "vehicle_not_found"),
+    ],
+    ids=["typed_vin", "found_by_vin", "car_gone"],
+)
+async def test_reauth_of_a_car_that_discovery_does_not_list(hass, load, info, found, result):
+    entry = await load(data={"vehicle_info": info})
+    form = await entry.start_reauth_flow(hass)
+    with (
+        _honda(api={"status": "success", "responseBody": {}}),
+        patch(f"{API}.async_get_vehicles", AsyncMock(return_value=[])),
+        patch(f"{API}.async_get_vehicle_by_vin", AsyncMock(return_value=found)),
+    ):
+        done = await hass.config_entries.flow.async_configure(form["flow_id"], {"password": "new"})
+        await hass.async_block_till_done()
+    assert (done.get("reason") or done["errors"]["base"]) == result
+
+
+@pytest.mark.parametrize(
+    ("unit", "in_km"), [("km", 1), ("Kilometer", 1), ("mile", 1.609344), (None, 1.609344)]
+)
+async def test_distances_and_speed_use_the_unit_honda_sends(hass, load, unit, in_km):
+    """The test instance is metric, so a value taken as miles shows converted to kilometres."""
+    reading = {"value": "100"} if unit is None else {"value": "100", "unit": unit}
+    body = {"odometer": reading, "fuelLevel": {"driveRange": reading}}
+    body["gpsData"] = {"velocity": reading}
+    await load(dashboard={"status": "success", "responseBody": body})
+    registry = er.async_get(hass)
+    for key in ("odometer", "range", "vehicle_speed"):
+        entity_id = registry.async_get_entity_id("sensor", "hondalink", f"{VIN}_{key}")
+        state = hass.states.get(entity_id)
+        assert float(state.state) == pytest.approx(100 * in_km, abs=0.5), key
+
+
+@pytest.mark.parametrize("accuracy", [{}, {"radius": "unknown"}], ids=["missing", "unknown"])
+async def test_location_updates_without_an_accuracy(hass, load, accuracy):
+    coordinate = {"latitude": "33,30,0", "longitude": "-86,48,0"}
+    body = {"gpsData": {"coordinate": coordinate, "accuracy": accuracy}}
+    await load(dashboard={"status": "success", "responseBody": body})
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("device_tracker", "hondalink", f"{VIN}_location")
+    state = hass.states.get(entity_id)
+    assert (state.attributes["latitude"], state.attributes["gps_accuracy"]) == (33.5, 0)
+
+
+@pytest.mark.parametrize("fails_at", [None, "login", "first_refresh"])
+async def test_home_assistant_releases_the_session_itself(hass, caplog, fails_at):
+    """Home Assistant detaches its sessions on unload; calling close() only logs a misuse report."""
+    entry = MockConfigEntry(
+        domain="hondalink",
+        data={"email": "car@example.invalid", "password": "pw", "vin": VIN},
+    )
+    entry.add_to_hass(hass)
+    sessions = []
+
+    async def _login(api):
+        sessions.append(api.session)
+        if fails_at == "login":
+            raise HondaLinkError("down")
+
+    latest = AsyncMock(return_value={"status": "success", "responseBody": {}})
+    if fails_at == "first_refresh":
+        latest.side_effect = HondaLinkError("down")
+    with (
+        patch(f"{API}.async_ensure_login", _login),
+        patch(f"{API}.async_get_dashboard_latest", latest),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id) is (fails_at is None)
+        await hass.async_block_till_done()
+        if fails_at is None:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+    assert sessions[0].closed
+    assert "closes the Home Assistant aiohttp session" not in caplog.text

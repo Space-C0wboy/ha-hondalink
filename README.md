@@ -17,7 +17,7 @@ This integration uses the HondaLink Android app API flow, observed while debuggi
 
 ## Features
 
-- Fuel level, range, odometer, oil life, Maintenance Minder items, cabin temperature, 12V battery status, tire pressure, vehicle speed, and last update sensors
+- Fuel level, range, odometer, oil life, Maintenance Minder items, cabin temperature, 12V battery status, tire pressure, vehicle speed, and last update sensors. Range, odometer and speed use kilometres when Honda labels the value that way, and miles otherwise
 - Door, hood, trunk, window (each door and window individually, plus any-open), lights, warning lamp, and remote engine binary sensors
 - Lock and unlock entity for supported vehicles
 - Buttons for engine start, engine stop, horn, lights, stop horn/lights, and refresh
@@ -141,7 +141,7 @@ HondaLink sent no known warning lamp state. The sensor used to show OK in that c
 
 ### No vehicle discovered
 
-Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login.
+Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login. If Honda sends none, re-authentication does not require the car to be in your vehicle list.
 
 ## Security
 
@@ -150,6 +150,7 @@ Enter the VIN manually in the setup form. The integration will still try to fetc
 - Honda may rotate or revoke those app-level credentials at any time. If that happens, authentication can stop working for all users until the integration is updated.
 - Do not share logs or diagnostics that include tokens, remote PIN, VIN, or GPS coordinates.
 - Remote commands can physically affect your vehicle. Use this only with your own HondaLink account and vehicle.
+- While a remote PIN is saved, unlock and engine start have no extra confirmation or separate switch: any Home Assistant user, automation or assistant that can control these entities can use them. Do not expose them to voice assistants or to people who should not have that access. The "Remove the saved PIN" option turns all remote commands off.
 
 ## Support
 

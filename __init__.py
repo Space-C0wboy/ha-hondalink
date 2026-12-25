@@ -65,6 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if changed:
         hass.config_entries.async_update_entry(entry, data=data, options=options)
 
+    # Home Assistant detaches this session when the entry unloads or fails to set up.
     session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar())
     api = HondaLinkAPI(
         session,
@@ -87,10 +88,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await api.async_ensure_login()
     except HondaLinkLoginError as err:
-        await session.close()
         raise ConfigEntryAuthFailed(str(err)) from err
     except HondaLinkError as err:
-        await session.close()
         raise ConfigEntryNotReady(str(err)) from err
 
     auth_data = api.export_auth_data()
@@ -98,11 +97,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.config_entries.async_update_entry(entry, data={**data, **auth_data})
 
     coordinator = HondaLinkDataUpdateCoordinator(hass, entry, api)
-    try:
-        await coordinator.async_config_entry_first_refresh()
-    except BaseException:
-        await session.close()
-        raise
+    await coordinator.async_config_entry_first_refresh()
 
     hass.data[DOMAIN][entry.entry_id] = {
         DATA_API: api,
@@ -137,7 +132,5 @@ async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        bucket = hass.data[DOMAIN].pop(entry.entry_id, None)
-        if bucket:
-            await bucket[DATA_API].session.close()
+        hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok
