@@ -17,7 +17,7 @@ This integration uses the HondaLink Android app API flow, observed while debuggi
 
 ## Features
 
-- Fuel level, range, odometer, oil life, Maintenance Minder items, cabin temperature, 12V battery status, tire pressure, vehicle speed, and last update sensors
+- Fuel level, range, odometer, oil life, Maintenance Minder items, cabin temperature, 12V battery status, tire pressure, vehicle speed, and last update sensors. Range, odometer and speed use kilometres when Honda labels the value that way, and miles otherwise
 - Door, hood, trunk, window (each door and window individually, plus any-open), lights, warning lamp, and remote engine binary sensors
 - Lock and unlock entity for supported vehicles
 - Buttons for engine start, engine stop, horn, lights, stop horn/lights, and refresh
@@ -82,6 +82,7 @@ The integration currently follows this sequence:
 4. Poll latest vehicle state from `POST /REST/NGT/CIG/dbd/latest/{VIN}`.
 5. Send remote CIG commands through `POST /REST/NGT/CIG/{engine}/async/{command}`.
 6. Poll command results from `GET /REST/NGT/CIG/{engine}/results/{request_id}`.
+7. After a successful lock, unlock, engine start, or engine stop, ask the vehicle for a live update through `POST /REST/NGT/CIG/dbd/async`, then read the state again. The action finishes after this update, which can take up to about a minute longer. If the update fails, the command still counts as successful, a warning is logged, and the state can stay old until the next update.
 
 ### Token Generation
 
@@ -122,9 +123,25 @@ HondaLink connection failed during config flow
 
 Confirm that the same email, password, and remote PIN work in the HondaLink mobile app. Some HondaLink accounts may require accepting updated terms or completing account verification in the app before API login succeeds.
 
+### HondaLink authorization failed
+
+HondaLink accepted the login but refused the request, or its gateway refused the login request itself, or the login reply had no status. A new password does not help, so the integration does not ask for one. It tries again at the next poll, and the entities are unavailable until a poll works. Home Assistant asks for the password only when HondaLink rejects the login. Any login status other than success counts as a rejection, so a fault that HondaLink reports that way still asks for the password. An automation that waits for the password prompt should also watch for unavailable entities.
+
+### Command accepted, but the result is unknown
+
+HondaLink accepted the command, but the integration could not confirm the result, for example because the status checks failed. The vehicle may still carry it out. Check the vehicle before you send the command again.
+
+### HondaLink refresh failed
+
+The Refresh button now reports an error when the vehicle did not send live data or the state could not be read afterwards. The values shown can be old. A script or automation that presses this button stops at that step, unless the step has `continue_on_error: true`.
+
+### Warning lamp shows unknown
+
+HondaLink sent no known warning lamp state. The sensor used to show OK in that case. It now shows OK only when HondaLink reports at least one lamp and none is on. An automation that waits for this sensor to turn `off` does not run when it changes to `unknown`.
+
 ### No vehicle discovered
 
-Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login.
+Enter the VIN manually in the setup form. The integration will still try to fetch vehicle details by VIN after login. If Honda sends none, re-authentication does not require the car to be in your vehicle list.
 
 ## Security
 
@@ -133,6 +150,7 @@ Enter the VIN manually in the setup form. The integration will still try to fetc
 - Honda may rotate or revoke those app-level credentials at any time. If that happens, authentication can stop working for all users until the integration is updated.
 - Do not share logs or diagnostics that include tokens, remote PIN, VIN, or GPS coordinates.
 - Remote commands can physically affect your vehicle. Use this only with your own HondaLink account and vehicle.
+- While a remote PIN is saved, unlock and engine start have no extra confirmation or separate switch: any Home Assistant user, automation or assistant that can control these entities can use them. Do not expose them to voice assistants or to people who should not have that access. The "Remove the saved PIN" option turns all remote commands off.
 
 ## Support
 

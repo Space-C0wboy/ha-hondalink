@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -9,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import HondaLinkAPI, HondaLinkAuthError, HondaLinkCommandError, HondaLinkError
+from .api import HondaLinkAPI, HondaLinkError, HondaLinkLoginError
 from .const import CONF_SCAN_INTERVAL, CONF_VIN, DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,32 +41,37 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self.entry, data={**self.entry.data, **auth_data}
                 )
             return data
-        except HondaLinkAuthError as err:
+        except HondaLinkLoginError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except HondaLinkError as err:
             raise UpdateFailed(str(err)) from err
 
     async def async_force_refresh(self) -> None:
+        error: Exception | None = None
         try:
             result = await self.api.async_request_dashboard_update(self.vin)
             self.last_refresh_response = result.response
-        except HondaLinkCommandError as err:
-            _LOGGER.warning("HondaLink live dashboard refresh request failed: %s", err)
         except HondaLinkError as err:
             _LOGGER.warning("HondaLink live dashboard refresh request failed: %s", err)
+            error = err
+        # Read the cached state even after a failure. async_refresh records its errors, never raises.
         await self.async_refresh()
+        if error is None and not self.last_update_success:
+            error = self.last_exception
+        if error is not None:
+            raise HomeAssistantError(f"HondaLink refresh failed: {error}") from error
 
     async def async_start_engine(self) -> None:
-        await self._run_command(self.api.async_start_engine)
+        await self._run_command(self.api.async_start_engine, changes_state=True)
 
     async def async_stop_engine(self) -> None:
-        await self._run_command(self.api.async_stop_engine)
+        await self._run_command(self.api.async_stop_engine, changes_state=True)
 
     async def async_lock(self) -> None:
-        await self._run_command(self.api.async_lock)
+        await self._run_command(self.api.async_lock, changes_state=True)
 
     async def async_unlock(self) -> None:
-        await self._run_command(self.api.async_unlock)
+        await self._run_command(self.api.async_unlock, changes_state=True)
 
     async def async_horn(self) -> None:
         await self._run_command(self.api.async_horn)
@@ -76,10 +82,18 @@ class HondaLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_stop_horn_lights(self) -> None:
         await self._run_command(self.api.async_stop_horn_lights)
 
-    async def _run_command(self, command) -> None:
+    async def _run_command(self, command, *, changes_state: bool = False) -> None:
         try:
             await command()
-        except HondaLinkCommandError as err:
+        except HondaLinkError as err:
             _LOGGER.warning("HondaLink %s failed: %s", command.__name__, err)
+            # The car may have acted anyway, so read the state before reporting the error.
+            await self.async_request_refresh()
             raise HomeAssistantError(str(err)) from err
-        await self.async_request_refresh()
+        if changes_state:
+            # Honda's cached dashboard can keep the old state, so ask the car for a new one first.
+            # The command itself worked: a failed update must not make it look failed.
+            with suppress(HomeAssistantError):
+                await self.async_force_refresh()
+        else:
+            await self.async_request_refresh()

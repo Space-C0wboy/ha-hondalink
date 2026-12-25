@@ -40,6 +40,9 @@ from .util import (
 class HondaLinkSensorDescription(SensorEntityDescription):
     value_fn: Callable[[dict[str, Any]], Any]
     attr_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    # Where Honda names the unit of the value, and the unit to use when it names a metric one.
+    unit_path: str | None = None
+    metric_unit: str | None = None
 
 
 def _tire(path: str):
@@ -62,6 +65,8 @@ SENSORS: tuple[HondaLinkSensorDescription, ...] = (
         device_class=SensorDeviceClass.DISTANCE,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda body: to_int(get_path(body, "fuelLevel.driveRange.value")),
+        unit_path="fuelLevel.driveRange.unit",
+        metric_unit=UnitOfLength.KILOMETERS,
     ),
     HondaLinkSensorDescription(
         key="odometer",
@@ -70,6 +75,8 @@ SENSORS: tuple[HondaLinkSensorDescription, ...] = (
         device_class=SensorDeviceClass.DISTANCE,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda body: to_int(get_path(body, "odometer.value")),
+        unit_path="odometer.unit",
+        metric_unit=UnitOfLength.KILOMETERS,
     ),
     HondaLinkSensorDescription(
         key="oil_life",
@@ -144,6 +151,8 @@ SENSORS: tuple[HondaLinkSensorDescription, ...] = (
         device_class=SensorDeviceClass.SPEED,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda body: to_float(get_path(body, "gpsData.velocity.value")),
+        unit_path="gpsData.velocity.unit",
+        metric_unit=UnitOfSpeed.KILOMETERS_PER_HOUR,
     ),
     HondaLinkSensorDescription(
         key="remote_engine_status",
@@ -174,6 +183,15 @@ class HondaLinkSensor(HondaLinkEntity, SensorEntity):
     ) -> None:
         super().__init__(coordinator, entry, description.key)
         self.entity_description = description
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        if path := self.entity_description.unit_path:
+            unit = get_path(status_body(self.coordinator.data or {}), path)
+            # "mile" is the only value seen so far; km, kph and kilometre all start with "k".
+            if str(unit).strip().lower().startswith("k"):
+                return self.entity_description.metric_unit
+        return super().native_unit_of_measurement
 
     @property
     def native_value(self) -> Any:

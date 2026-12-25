@@ -10,7 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import HondaLinkAPI, HondaLinkAuthError, HondaLinkError
+from .api import HondaLinkAPI, HondaLinkError, HondaLinkLoginError
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_CLIENT_REG_KEY,
@@ -96,7 +96,7 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 await api.async_login()
                 vehicles = await api.async_get_vehicles()
-            except HondaLinkAuthError as err:
+            except HondaLinkLoginError as err:
                 _LOGGER.warning("HondaLink authentication failed during config flow: %s", err)
                 errors["base"] = "invalid_auth"
             except HondaLinkError as err:
@@ -173,11 +173,16 @@ class HondaLinkConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             try:
                 await api.async_login()
                 vehicles = await api.async_get_vehicles()
-                if not any(
-                    v.get("VIN", "").upper() == entry.data[CONF_VIN].upper() for v in vehicles
+                vin = entry.data[CONF_VIN].upper()
+                # Setup accepts a typed VIN that Honda gave no details for, so only a car
+                # with saved details can be reported as gone.
+                if (
+                    entry.data.get(CONF_VEHICLE_INFO)
+                    and not any(v.get("VIN", "").upper() == vin for v in vehicles)
+                    and not await api.async_get_vehicle_by_vin(vin)
                 ):
                     errors["base"] = "vehicle_not_found"
-            except HondaLinkAuthError:
+            except HondaLinkLoginError:
                 errors["base"] = "invalid_auth"
             except HondaLinkError:
                 errors["base"] = "cannot_connect"

@@ -58,6 +58,10 @@ class HondaLinkAuthError(HondaLinkError):
         self.status = status
 
 
+class HondaLinkLoginError(HondaLinkAuthError):
+    """The login itself was refused, so a new password can help. Other refusals can clear alone."""
+
+
 class HondaLinkCommandError(HondaLinkError):
     pass
 
@@ -186,19 +190,27 @@ class HondaLinkAPI:
         if not self.client_reg_key:
             await self.async_register_client()
 
-        data = await self._request_identity(
-            "POST",
-            "/hidas/rs/token/generate",
-            data={
-                "username": self.email,
-                "password": self.password,
-                "description": DEVICE_DESCRIPTION,
-                "client_reg_key": self.client_reg_key,
-            },
-        )
+        try:
+            data = await self._request_identity(
+                "POST",
+                "/hidas/rs/token/generate",
+                data={
+                    "username": self.email,
+                    "password": self.password,
+                    "description": DEVICE_DESCRIPTION,
+                    "client_reg_key": self.client_reg_key,
+                },
+            )
+        except HondaLinkAuthError as err:
+            if err.status != 401:
+                raise
+            raise HondaLinkLoginError("HondaLink login rejected", status=401) from err
 
+        if not _lower_status(data.get("request_status")):
+            raise HondaLinkAuthError(f"Login reply has no status: {_redact_payload(data)}")
         if data.get("request_status") != "success":
-            raise HondaLinkAuthError(f"Login failed: {_redact_payload(data)}")
+            # shortcut: an outage reported here also asks for the password, until Honda's codes are known.
+            raise HondaLinkLoginError(f"Login failed: {_redact_payload(data)}")
 
         token = data.get("token") or {}
         user = data.get("user") or {}
@@ -292,19 +304,13 @@ class HondaLinkAPI:
                 raise last_error
             raise HondaLinkError("Dashboard refresh request failed")
 
-        response_body = data.get("responseBody") or {}
-        request_id = response_body.get("cigServiceRequestId")
-        status = _lower_status(data.get("status"))
-
-        if status not in ("success", "in_progress", ""):
-            message = _redact_payload(data)
-            raise HondaLinkCommandError(message)
-
-        if not request_id:
-            return HondaLinkCommandResult(None, data)
-
-        result = await self._poll_cig_result("dbd", request_id, timeout=60, poll_interval=3)
-        return HondaLinkCommandResult(request_id, result)
+        result = await self._finish_cig_request("dbd", data, timeout=60, poll_interval=3)
+        # Without a request ID, only a status inside the body can say that the car answered.
+        if not result.request_id and not _command_status({"responseBody": data["responseBody"]}):
+            raise HondaLinkCommandError(
+                f"Live update unconfirmed: no request ID; {_redact_payload(data)}"
+            )
+        return result
 
     async def async_start_engine(self, *, extend: bool = False) -> HondaLinkCommandResult:
         return await self._async_cig_command(
@@ -389,6 +395,16 @@ class HondaLinkAPI:
             )
         except HondaLinkError as err:
             raise HondaLinkCommandError(str(err)) from err
+        return await self._finish_cig_request(engine, data, timeout, poll_interval)
+
+    async def _finish_cig_request(
+        self,
+        engine: str,
+        data: dict[str, Any],
+        timeout: int,
+        poll_interval: int,
+    ) -> HondaLinkCommandResult:
+        """Check Honda's reply to a submitted request, then wait for its result."""
         response_body = data.get("responseBody")
         if not isinstance(response_body, dict):
             raise HondaLinkCommandError(
@@ -419,12 +435,22 @@ class HondaLinkAPI:
     ) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
         last_data: dict[str, Any] = {}
+        last_error: HondaLinkError | None = None
 
         while time.monotonic() < deadline:
-            data = await self._request_api(
-                "GET",
-                f"/REST/NGT/CIG/{engine}/results/{request_id}",
-            )
+            try:
+                data = await self._request_api(
+                    "GET",
+                    f"/REST/NGT/CIG/{engine}/results/{request_id}",
+                )
+            except HondaLinkAuthError as err:
+                last_error = err
+                break
+            except HondaLinkError as err:
+                # Honda already accepted the request: a failed check says nothing about the car.
+                last_error = err
+                await asyncio.sleep(poll_interval)
+                continue
             last_data = data
             status = _command_status(data)
 
@@ -435,9 +461,11 @@ class HondaLinkAPI:
 
             await asyncio.sleep(poll_interval)
 
+        # Keep last_error's text out: its error code could make async_lock/async_unlock send again.
         raise HondaLinkCommandError(
-            f"Command timed out waiting for completion: {_redact_payload(last_data)}"
-        )
+            "Command accepted, but the result is unknown. Check the vehicle before you send it "
+            f"again: {_redact_payload(last_data)}"
+        ) from last_error
 
     async def _request_identity(
         self,

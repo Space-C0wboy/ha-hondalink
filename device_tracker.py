@@ -44,7 +44,8 @@ class HondaLinkDeviceTracker(HondaLinkEntity, TrackerEntity):
         return dms_to_decimal(get_path(body, "gpsData.coordinate.longitude"))
 
     @property
-    def location_accuracy(self) -> int | None:
+    def location_accuracy(self) -> int:
         body = status_body(self.coordinator.data or {})
         radius = to_float(get_path(body, "gpsData.accuracy.radius"))
-        return int(radius) if radius is not None else None
+        # Home Assistant compares this with a distance to find the zone, so it must be a number.
+        return int(radius) if radius is not None else 0

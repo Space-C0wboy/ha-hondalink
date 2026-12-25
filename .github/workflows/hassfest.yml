@@ -19,4 +19,6 @@ jobs:
           mkdir -p custom_components/hondalink
           mv __init__.py api.py binary_sensor.py button.py config_flow.py const.py coordinator.py device_tracker.py diagnostics.py entity.py lock.py manifest.json sensor.py util.py custom_components/hondalink/
           mv brand translations icon.png logo.png custom_components/hondalink/
+      # Accepted: the pin covers only the wrapper, which runs ghcr.io/home-assistant/hassfest untagged. No image
+      # digest, so the validator stays current. The job token is read-only and the job has no other secrets.
       - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master, 2026-11-23

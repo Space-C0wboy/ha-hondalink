@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DATA_COORDINATOR, DOMAIN
 from .entity import HondaLinkEntity
-from .util import any_light_on, any_open_state, engine_running, get_path, status_body
+from .util import any_light_on, any_open_state, any_warning_lamp_on, engine_running, status_body
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,13 +110,7 @@ BINARY_SENSORS: tuple[HondaLinkBinarySensorDescription, ...] = (
         key="warning_lamp_on",
         translation_key="warning_lamp_on",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        value_fn=lambda body: any(
-            str(message.get("condition", "")).upper() == "ON"
-            for group in get_path(body, "warningLamps.data", []) or []
-            if isinstance(group, dict)
-            for message in group.get("messages", [])
-            if isinstance(message, dict)
-        ),
+        value_fn=any_warning_lamp_on,
     ),
     HondaLinkBinarySensorDescription(
         key="remote_engine_running",
